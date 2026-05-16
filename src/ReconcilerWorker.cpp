@@ -1,7 +1,7 @@
 #include "ReconcilerWorker.h"
 
 
-ReconcilerWorker::ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics& metrics)
+ReconcilerWorker::ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics &metrics)
     : queue_(queue), cluster_store_(cluster_store), metrics_(metrics) {
 }
 
@@ -33,7 +33,7 @@ void ReconcilerWorker::stop() {
     }
 }
 
-void ReconcilerWorker::reconcile(const std::string& cluster_name) {
+void ReconcilerWorker::reconcile(const std::string &cluster_name) {
     auto spec = cluster_store_.getCluster(cluster_name);
     if (!spec.has_value()) {
         metrics_.recordReconcileError();
@@ -71,7 +71,7 @@ std::vector<Resource> ReconcilerWorker::buildDesiredResources(const ClusterSpec 
         });
     }
 
-    for (const auto&[name, replicas, gpus_per_worker] : spec.worker_groups) {
+    for (const auto &[name, replicas, gpus_per_worker]: spec.worker_groups) {
         for (int i = 0; i < replicas; ++i) {
             resources.push_back(Resource{
                 .id = spec.name + "-" + name + "-" + std::to_string(i),

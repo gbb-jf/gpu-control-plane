@@ -34,8 +34,8 @@ std::vector<ClusterSpec> ClusterStore::listClusterSpecs() {
 }
 
 void ClusterStore::replaceResources(
-    const std::string& cluster_name,
-    const std::vector<Resource>& resources
+    const std::string &cluster_name,
+    const std::vector<Resource> &resources
 ) {
     std::lock_guard lock(mutex_);
     resources_.insert_or_assign(cluster_name, resources);
@@ -52,7 +52,7 @@ std::vector<Resource> ClusterStore::getResources(const std::string &cluster_name
     return it->second;
 }
 
-ClusterStatus ClusterStore::getStatus(const std::string& cluster_name) {
+ClusterStatus ClusterStore::getStatus(const std::string &cluster_name) {
     std::lock_guard lock(mutex_);
 
     ClusterStatus status;
@@ -68,7 +68,7 @@ ClusterStatus ClusterStore::getStatus(const std::string& cluster_name) {
     status.desired_controllers = spec.num_controller_replicas;
     status.desired_login_nodes = spec.num_login_replicas;
 
-    for (const auto& group : spec.worker_groups) {
+    for (const auto &group: spec.worker_groups) {
         status.desired_workers += group.replicas;
         status.total_gpus += group.replicas * group.gpus_per_worker;
     }
@@ -78,7 +78,7 @@ ClusterStatus ClusterStore::getStatus(const std::string& cluster_name) {
         return status;
     }
 
-    for (const auto& resource : resources_it->second) {
+    for (const auto &resource: resources_it->second) {
         status.total_resources++;
 
         if (resource.state == ResourceState::Unhealthy) {
@@ -112,12 +112,12 @@ ClusterStatus ClusterStore::getStatus(const std::string& cluster_name) {
     }
 
     status.ready =
-        status.running_controllers == status.desired_controllers &&
-        status.running_login_nodes == status.desired_login_nodes &&
-        status.running_workers == status.desired_workers &&
-        status.unhealthy_resources == 0 &&
-        (!spec.has_shared_storage || status.shared_storage_ready) &&
-        (!spec.accounting_enabled || status.accounting_ready);
+            status.running_controllers == status.desired_controllers &&
+            status.running_login_nodes == status.desired_login_nodes &&
+            status.running_workers == status.desired_workers &&
+            status.unhealthy_resources == 0 &&
+            (!spec.has_shared_storage || status.shared_storage_ready) &&
+            (!spec.accounting_enabled || status.accounting_ready);
 
     return status;
 }
@@ -131,7 +131,7 @@ std::size_t ClusterStore::resourceCount() const {
     std::lock_guard lock(mutex_);
 
     std::size_t count = 0;
-    for (const auto& resources : resources_ | std::views::values) {
+    for (const auto &resources: resources_ | std::views::values) {
         count += resources.size();
     }
 
@@ -146,8 +146,8 @@ bool ClusterStore::markResourceUnhealthy(const std::string &cluster_name, const 
         return false;
     }
 
-    for (auto &resource : it->second) {
-        if (resource.id == resource_id ) {
+    for (auto &resource: it->second) {
+        if (resource.id == resource_id) {
             resource.state = ResourceState::Unhealthy;
             return true;
         }

@@ -5,7 +5,8 @@
 
 using namespace std;
 
-struct WorkerGroupSpec {  // a set of similar workers
+struct WorkerGroupSpec {
+    // a set of similar workers
     std::string name;
     int replicas;
     int gpus_per_worker;

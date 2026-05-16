@@ -7,21 +7,25 @@
 
 
 class ReconcilerWorker {
+public:
+    ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics &metrics);
 
-    public:
-        ReconcilerWorker(ReconcileQueue& queue, ClusterStore& cluster_store, Metrics& metrics);
-        void start();
-        void stop();
+    void start();
 
-    private:
-        void run();
-        ReconcileQueue& queue_;
-        ClusterStore& cluster_store_;
-        Metrics& metrics_;
-        std::atomic<bool> running_{false};
-        std::thread worker_thread_;
-        void reconcile(const std::string& cluster_name);
-        static std::vector<Resource> buildDesiredResources(
-            const ClusterSpec& spec
-        ) ;
+    void stop();
+
+private:
+    void run();
+
+    ReconcileQueue &queue_;
+    ClusterStore &cluster_store_;
+    Metrics &metrics_;
+    std::atomic<bool> running_{false};
+    std::thread worker_thread_;
+
+    void reconcile(const std::string &cluster_name);
+
+    static std::vector<Resource> buildDesiredResources(
+        const ClusterSpec &spec
+    );
 };

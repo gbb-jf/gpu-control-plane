@@ -8,12 +8,12 @@
 using json = nlohmann::json;
 
 namespace {
-    void set_json_response(httplib::Response& res, int status, const json& body) {
+    void set_json_response(httplib::Response &res, int status, const json &body) {
         res.status = status;
         res.set_content(body.dump(2), "application/json");
     }
 
-    json metrics_snapshot_to_json(const MetricsSnapshot& snapshot) {
+    json metrics_snapshot_to_json(const MetricsSnapshot &snapshot) {
         return {
             {"requests_total", snapshot.requests_total},
             {"requests_failed", snapshot.requests_failed},
@@ -27,7 +27,7 @@ namespace {
         };
     }
 
-    WorkerGroupSpec parse_worker_group(const json& item) {
+    WorkerGroupSpec parse_worker_group(const json &item) {
         WorkerGroupSpec group;
         group.name = item.at("name").get<std::string>();
         group.replicas = item.at("replicas").get<int>();
@@ -37,8 +37,8 @@ namespace {
     }
 
     ClusterSpec parse_cluster_spec(
-        const std::string& cluster_name,
-        const json& body
+        const std::string &cluster_name,
+        const json &body
     ) {
         ClusterSpec spec;
         spec.name = cluster_name;
@@ -47,14 +47,14 @@ namespace {
         spec.has_shared_storage = body.at("has_shared_storage").get<bool>();
         spec.accounting_enabled = body.at("accounting_enabled").get<bool>();
 
-        for (const auto& item : body.at("worker_groups")) {
+        for (const auto &item: body.at("worker_groups")) {
             spec.worker_groups.push_back(parse_worker_group(item));
         }
 
         return spec;
     }
 
-    bool is_valid_cluster_spec(const ClusterSpec& spec, std::string& error) {
+    bool is_valid_cluster_spec(const ClusterSpec &spec, std::string &error) {
         if (spec.name.empty()) {
             error = "cluster spec name is invalid";
             return false;
@@ -77,7 +77,7 @@ namespace {
 
         int total_workers = 0;
 
-        for (const auto& group : spec.worker_groups) {
+        for (const auto &group: spec.worker_groups) {
             if (group.name.empty()) {
                 error = "worker group name must not be empty";
                 return false;
@@ -105,13 +105,13 @@ namespace {
     }
 }
 
-HttpServer::HttpServer(ClusterStore &store, ReconcileQueue &queue, Metrics& metrics)
+HttpServer::HttpServer(ClusterStore &store, ReconcileQueue &queue, Metrics &metrics)
     : store_(store), queue_(queue), metrics_(metrics) {
     register_routes();
 }
 
 void HttpServer::listen(const std::string &address, int port) {
-    server_.Get("/healthz", [](const httplib::Request& req, httplib::Response& res) {
+    server_.Get("/healthz", [](const httplib::Request &req, httplib::Response &res) {
         res.set_content("ok\n", "text/plain");
     });
 
@@ -122,132 +122,132 @@ void HttpServer::listen(const std::string &address, int port) {
 
 void HttpServer::register_routes() {
     server_.Put(R"(/clusters/([A-Za-z0-9_-]+))",
-        [this](const httplib::Request& req, httplib::Response& res) {
-            metrics_.recordRequest();
-            const std::string cluster_name = req.matches[1];
+                [this](const httplib::Request &req, httplib::Response &res) {
+                    metrics_.recordRequest();
+                    const std::string cluster_name = req.matches[1];
 
-            try {
-                const auto body = json::parse(req.body);
-                ClusterSpec spec = parse_cluster_spec(cluster_name, body);
+                    try {
+                        const auto body = json::parse(req.body);
+                        ClusterSpec spec = parse_cluster_spec(cluster_name, body);
 
-                if (std::string validation_error; !is_valid_cluster_spec(spec, validation_error)) {
-                    metrics_.recordRequestFailed();
-                    set_json_response(
-                        res,
-                        400,
-                        {
-                            {"error", validation_error},
+                        if (std::string validation_error; !is_valid_cluster_spec(spec, validation_error)) {
+                            metrics_.recordRequestFailed();
+                            set_json_response(
+                                res,
+                                400,
+                                {
+                                    {"error", validation_error},
+                                }
+                            );
+                            return;
                         }
-                    );
-                    return;
-                }
 
-                store_.upsertCluster(spec);
-                const ReconcileQueuePushResult queue_result = queue_.push(cluster_name);
-                if (queue_result == ReconcileQueuePushResult::Rejected) {
-                    metrics_.recordQueueRejected();
-                    metrics_.recordRequestFailed();
-                    set_json_response(
-                        res,
-                        429,
-                        {
-                            {"error", "reconcile queue full"}
+                        store_.upsertCluster(spec);
+                        const ReconcileQueuePushResult queue_result = queue_.push(cluster_name);
+                        if (queue_result == ReconcileQueuePushResult::Rejected) {
+                            metrics_.recordQueueRejected();
+                            metrics_.recordRequestFailed();
+                            set_json_response(
+                                res,
+                                429,
+                                {
+                                    {"error", "reconcile queue full"}
+                                }
+                            );
+                            return;
                         }
-                    );
-                    return;
-                }
-                if (queue_result == ReconcileQueuePushResult::Deduplicated) {
-                    metrics_.recordQueueDeduplicated();
-                }
+                        if (queue_result == ReconcileQueuePushResult::Deduplicated) {
+                            metrics_.recordQueueDeduplicated();
+                        }
 
-                set_json_response(
-                    res,
-                    202,
-                    {
-                        {"message", "cluster spec accepted"},
-                        {"cluster", cluster_name}
+                        set_json_response(
+                            res,
+                            202,
+                            {
+                                {"message", "cluster spec accepted"},
+                                {"cluster", cluster_name}
+                            }
+                        );
+                    } catch (const json::parse_error &e) {
+                        metrics_.recordRequestFailed();
+                        set_json_response(
+                            res,
+                            400,
+                            {
+                                {"error", e.what()},
+                                {"details", e.what()}
+                            }
+                        );
+                    } catch (const json::type_error &ex) {
+                        metrics_.recordRequestFailed();
+                        set_json_response(
+                            res,
+                            400,
+                            {
+                                {"error", "invalid field type"},
+                                {"details", ex.what()}
+                            }
+                        );
+                    } catch (const std::exception &ex) {
+                        metrics_.recordRequestFailed();
+                        set_json_response(
+                            res,
+                            500,
+                            {
+                                {"error", "internal server error"},
+                                {"details", ex.what()}
+                            }
+                        );
                     }
-                );
-            } catch (const json::parse_error& e) {
-                metrics_.recordRequestFailed();
-                set_json_response(
-                    res,
-                    400,
-                    {
-                        {"error", e.what()},
-                        {"details", e.what()}
-                    }
-                );
-            } catch (const json::type_error& ex) {
-                metrics_.recordRequestFailed();
-                set_json_response(
-                    res,
-                    400,
-                    {
-                        {"error", "invalid field type"},
-                        {"details", ex.what()}
-                    }
-                );
-            } catch (const std::exception& ex) {
-                metrics_.recordRequestFailed();
-                set_json_response(
-                    res,
-                    500,
-                    {
-                        {"error", "internal server error"},
-                        {"details", ex.what()}
-                    }
-                );
-            }
-        }
+                }
     );
 
     server_.Get(R"(/clusters/([A-Za-z0-9_-]+))",
-        [this](const httplib::Request& req, httplib::Response& res) {
-            metrics_.recordRequest();
-            const std::string cluster_name = req.matches[1];
+                [this](const httplib::Request &req, httplib::Response &res) {
+                    metrics_.recordRequest();
+                    const std::string cluster_name = req.matches[1];
 
-            auto spec = store_.getCluster(cluster_name);
-            if (!spec.has_value()) {
-                metrics_.recordRequestFailed();
-                set_json_response(
-                    res,
-                    404,
-                    {
-                        {"error", "cluster not found"},
-                        {"cluster", cluster_name}
+                    auto spec = store_.getCluster(cluster_name);
+                    if (!spec.has_value()) {
+                        metrics_.recordRequestFailed();
+                        set_json_response(
+                            res,
+                            404,
+                            {
+                                {"error", "cluster not found"},
+                                {"cluster", cluster_name}
+                            }
+                        );
+                        return;
                     }
-                );
-                return;
-            }
 
-            const ClusterStatus status = store_.getStatus(cluster_name);
-            set_json_response(
-                res,
-                200,
-                {
-                    {"name", status.name},
-                    {"desired_workers", status.desired_workers},
-                    {"running_workers", status.running_workers},
-                    {"unhealthy_resources", status.unhealthy_resources},
-                    {"total_gpus", status.total_gpus},
-                    {"ready", status.ready},
+                    const ClusterStatus status = store_.getStatus(cluster_name);
+                    set_json_response(
+                        res,
+                        200,
+                        {
+                            {"name", status.name},
+                            {"desired_workers", status.desired_workers},
+                            {"running_workers", status.running_workers},
+                            {"unhealthy_resources", status.unhealthy_resources},
+                            {"total_gpus", status.total_gpus},
+                            {"ready", status.ready},
+                        }
+                    );
                 }
-            );
-        }
     );
 
     server_.Get("/metrics",
-        [this](const httplib::Request& req, httplib::Response& res) {
-            metrics_.recordRequest();
+                [this](const httplib::Request &req, httplib::Response &res) {
+                    metrics_.recordRequest();
 
-            const MetricsSnapshot snapshot = metrics_.snapshot(
-                store_.clusterCount(),
-                store_.resourceCount(),
-                queue_.depth()
-            );
+                    const MetricsSnapshot snapshot = metrics_.snapshot(
+                        store_.clusterCount(),
+                        store_.resourceCount(),
+                        queue_.depth()
+                    );
 
-            set_json_response(res, 200, metrics_snapshot_to_json(snapshot));
-        }
+                    set_json_response(res, 200, metrics_snapshot_to_json(snapshot));
+                }
     );
 }

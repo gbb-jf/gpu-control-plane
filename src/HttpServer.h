@@ -8,15 +8,16 @@
 #include <httplib.h>
 
 class HttpServer {
-    public:
-        HttpServer(ClusterStore &store, ReconcileQueue& queue, Metrics& metrics);
+public:
+    HttpServer(ClusterStore &store, ReconcileQueue &queue, Metrics &metrics);
 
-        void listen(const std::string &address, int port);
+    void listen(const std::string &address, int port);
 
-    private:
-        ClusterStore &store_;
-        ReconcileQueue& queue_;
-        Metrics& metrics_;
-        httplib::Server server_;
-        void register_routes();
+private:
+    ClusterStore &store_;
+    ReconcileQueue &queue_;
+    Metrics &metrics_;
+    httplib::Server server_;
+
+    void register_routes();
 };

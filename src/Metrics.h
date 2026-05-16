@@ -18,10 +18,15 @@ struct MetricsSnapshot {
 class Metrics {
 public:
     void recordRequest();
+
     void recordRequestFailed();
+
     void recordQueueDeduplicated();
+
     void recordQueueRejected();
+
     void recordReconcileJob();
+
     void recordReconcileError();
 
     MetricsSnapshot snapshot(
