@@ -1,8 +1,8 @@
 #include "ReconcilerWorker.h"
 
 
-ReconcilerWorker::ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store)
-    : queue_(queue), cluster_store_(cluster_store) {
+ReconcilerWorker::ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics& metrics)
+    : queue_(queue), cluster_store_(cluster_store), metrics_(metrics) {
 }
 
 void ReconcilerWorker::run() {
@@ -10,7 +10,12 @@ void ReconcilerWorker::run() {
         auto cluster_name = queue_.pop();
         if (!cluster_name.has_value()) { break; }
 
-        reconcile(cluster_name.value());
+        metrics_.recordReconcileJob();
+        try {
+            reconcile(cluster_name.value());
+        } catch (...) {
+            metrics_.recordReconcileError();
+        }
     }
 }
 
@@ -30,7 +35,10 @@ void ReconcilerWorker::stop() {
 
 void ReconcilerWorker::reconcile(const std::string& cluster_name) {
     auto spec = cluster_store_.getCluster(cluster_name);
-    if (!spec.has_value()) { return; }
+    if (!spec.has_value()) {
+        metrics_.recordReconcileError();
+        return;
+    }
 
     std::vector<Resource> desired = buildDesiredResources(spec.value());
     cluster_store_.replaceResources(cluster_name, desired);

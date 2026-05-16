@@ -9,17 +9,18 @@ include_directories(src)
 add_executable(mini_soperator
         src/ClusterSpec.h
         src/main.cpp
-        src/resource.h
+        src/Resource.h
         src/ClusterStore.cpp
         src/ClusterStore.h
+        src/Metrics.cpp
+        src/Metrics.h
         src/ReconcileQueue.cpp
         src/ReconcileQueue.h
         src/ReconcilerWorker.cpp
         src/ReconcilerWorker.h
         src/HttpServer.cpp
         src/HttpServer.h
-        src/ClusterStatus.h
-        src/ClusterStore.cpp)
+        src/ClusterStatus.h)
 
 include(FetchContent)
 

@@ -3,9 +3,12 @@
 #include "ClusterSpec.h"
 #include "Resource.h"
 
-#include <string>
-#include <vector>
+#include <cstddef>
+#include <mutex>
 #include <optional>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "ClusterStatus.h"
 
@@ -26,11 +29,14 @@ class ClusterStore {
 
         ClusterStatus getStatus(const std::string& cluster_name);
 
+        std::size_t clusterCount() const;
+        std::size_t resourceCount() const;
+
         bool markResourceUnhealthy(const std::string &cluster_name, const std::string &resource_id);
 
 
     private:
-        std::mutex mutex_;
+        mutable std::mutex mutex_;
         std::unordered_map<std::string, ClusterSpec> specs_;
         std::unordered_map<std::string, std::vector<Resource>> resources_;
 };

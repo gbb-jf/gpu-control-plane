@@ -3,26 +3,26 @@
 ReconcileQueue::ReconcileQueue(const size_t max_size) : max_size_(max_size) {
 }
 
-bool ReconcileQueue::push(const std::string &cluster_name) {
+ReconcileQueuePushResult ReconcileQueue::push(const std::string &cluster_name) {
     std::lock_guard lock(mutex_);
 
     if (stopped_) {
-        return false;
+        return ReconcileQueuePushResult::Rejected;
     }
 
     if (queued_.contains(cluster_name)) {
-        return false;
+        return ReconcileQueuePushResult::Deduplicated;
     }
 
     if (queue_.size() >= max_size_) {
-        return false;
+        return ReconcileQueuePushResult::Rejected;
     }
 
     queue_.push(cluster_name);
     queued_.insert(cluster_name);
     cv_.notify_one();
 
-    return true;
+    return ReconcileQueuePushResult::Queued;
 }
 
 std::optional<std::string> ReconcileQueue::pop() {
@@ -44,6 +44,7 @@ std::optional<std::string> ReconcileQueue::pop() {
 }
 
 size_t ReconcileQueue::depth() const {
+    std::lock_guard lock(mutex_);
     return queue_.size();
 }
 

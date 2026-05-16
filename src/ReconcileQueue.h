@@ -7,11 +7,17 @@
 #include <mutex>
 #include <optional>
 
+enum class ReconcileQueuePushResult {
+    Queued,
+    Deduplicated,
+    Rejected
+};
+
 class ReconcileQueue {
     public:
         explicit ReconcileQueue(size_t max_size);
 
-        bool push(const std::string& cluster_name);
+        ReconcileQueuePushResult push(const std::string& cluster_name);
         std::optional<std::string> pop();
         size_t depth() const;
         void shutdown();

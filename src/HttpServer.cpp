@@ -13,6 +13,20 @@ namespace {
         res.set_content(body.dump(2), "application/json");
     }
 
+    json metrics_snapshot_to_json(const MetricsSnapshot& snapshot) {
+        return {
+            {"requests_total", snapshot.requests_total},
+            {"requests_failed", snapshot.requests_failed},
+            {"queue_deduplicated_total", snapshot.queue_deduplicated_total},
+            {"queue_rejected_total", snapshot.queue_rejected_total},
+            {"reconcile_jobs_total", snapshot.reconcile_jobs_total},
+            {"reconcile_errors_total", snapshot.reconcile_errors_total},
+            {"clusters_total", snapshot.clusters_total},
+            {"resources_total", snapshot.resources_total},
+            {"queue_depth", snapshot.queue_depth},
+        };
+    }
+
     WorkerGroupSpec parse_worker_group(const json& item) {
         WorkerGroupSpec group;
         group.name = item.at("name").get<std::string>();
@@ -91,7 +105,8 @@ namespace {
     }
 }
 
-HttpServer::HttpServer(ClusterStore &store, ReconcileQueue &queue) : store_(store), queue_(queue) {
+HttpServer::HttpServer(ClusterStore &store, ReconcileQueue &queue, Metrics& metrics)
+    : store_(store), queue_(queue), metrics_(metrics) {
     register_routes();
 }
 
@@ -108,6 +123,7 @@ void HttpServer::listen(const std::string &address, int port) {
 void HttpServer::register_routes() {
     server_.Put(R"(/clusters/([A-Za-z0-9_-]+))",
         [this](const httplib::Request& req, httplib::Response& res) {
+            metrics_.recordRequest();
             const std::string cluster_name = req.matches[1];
 
             try {
@@ -115,6 +131,7 @@ void HttpServer::register_routes() {
                 ClusterSpec spec = parse_cluster_spec(cluster_name, body);
 
                 if (std::string validation_error; !is_valid_cluster_spec(spec, validation_error)) {
+                    metrics_.recordRequestFailed();
                     set_json_response(
                         res,
                         400,
@@ -126,7 +143,10 @@ void HttpServer::register_routes() {
                 }
 
                 store_.upsertCluster(spec);
-                if (const bool queued = queue_.push(cluster_name); !queued) {
+                const ReconcileQueuePushResult queue_result = queue_.push(cluster_name);
+                if (queue_result == ReconcileQueuePushResult::Rejected) {
+                    metrics_.recordQueueRejected();
+                    metrics_.recordRequestFailed();
                     set_json_response(
                         res,
                         429,
@@ -135,6 +155,9 @@ void HttpServer::register_routes() {
                         }
                     );
                     return;
+                }
+                if (queue_result == ReconcileQueuePushResult::Deduplicated) {
+                    metrics_.recordQueueDeduplicated();
                 }
 
                 set_json_response(
@@ -146,6 +169,7 @@ void HttpServer::register_routes() {
                     }
                 );
             } catch (const json::parse_error& e) {
+                metrics_.recordRequestFailed();
                 set_json_response(
                     res,
                     400,
@@ -155,6 +179,7 @@ void HttpServer::register_routes() {
                     }
                 );
             } catch (const json::type_error& ex) {
+                metrics_.recordRequestFailed();
                 set_json_response(
                     res,
                     400,
@@ -164,6 +189,7 @@ void HttpServer::register_routes() {
                     }
                 );
             } catch (const std::exception& ex) {
+                metrics_.recordRequestFailed();
                 set_json_response(
                     res,
                     500,
@@ -178,10 +204,12 @@ void HttpServer::register_routes() {
 
     server_.Get(R"(/clusters/([A-Za-z0-9_-]+))",
         [this](const httplib::Request& req, httplib::Response& res) {
+            metrics_.recordRequest();
             const std::string cluster_name = req.matches[1];
 
             auto spec = store_.getCluster(cluster_name);
             if (!spec.has_value()) {
+                metrics_.recordRequestFailed();
                 set_json_response(
                     res,
                     404,
@@ -206,6 +234,20 @@ void HttpServer::register_routes() {
                     {"ready", status.ready},
                 }
             );
+        }
+    );
+
+    server_.Get("/metrics",
+        [this](const httplib::Request& req, httplib::Response& res) {
+            metrics_.recordRequest();
+
+            const MetricsSnapshot snapshot = metrics_.snapshot(
+                store_.clusterCount(),
+                store_.resourceCount(),
+                queue_.depth()
+            );
+
+            set_json_response(res, 200, metrics_snapshot_to_json(snapshot));
         }
     );
 }

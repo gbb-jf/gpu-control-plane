@@ -122,6 +122,22 @@ ClusterStatus ClusterStore::getStatus(const std::string& cluster_name) {
     return status;
 }
 
+std::size_t ClusterStore::clusterCount() const {
+    std::lock_guard lock(mutex_);
+    return specs_.size();
+}
+
+std::size_t ClusterStore::resourceCount() const {
+    std::lock_guard lock(mutex_);
+
+    std::size_t count = 0;
+    for (const auto& resources : resources_ | std::views::values) {
+        count += resources.size();
+    }
+
+    return count;
+}
+
 bool ClusterStore::markResourceUnhealthy(const std::string &cluster_name, const std::string &resource_id) {
     std::lock_guard lock(mutex_);
 
