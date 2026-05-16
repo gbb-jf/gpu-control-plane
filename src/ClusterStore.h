@@ -19,18 +19,18 @@ public:
 
     void upsertCluster(const ClusterSpec &spec);
 
-    std::optional<ClusterSpec> getCluster(const std::string &cluster_name);
+    std::optional<ClusterSpec> getCluster(const std::string &cluster_name) const;
 
-    std::vector<ClusterSpec> listClusterSpecs();
+    std::vector<ClusterSpec> listClusterSpecs() const;
 
     void replaceResources(
         const std::string &cluster_name,
         const std::vector<Resource> &resources
     );
 
-    std::vector<Resource> getResources(const std::string &cluster_name);
+    std::vector<Resource> getResources(const std::string &cluster_name) const;
 
-    ClusterStatus getStatus(const std::string &cluster_name);
+    ClusterStatus getStatus(const std::string &cluster_name) const;
 
     std::size_t clusterCount() const;
 

@@ -1,12 +1,12 @@
 cmake_minimum_required(VERSION 4.2)
-project(mini_soperator)
+project(gpu_control_plane)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include_directories(src)
 
-add_executable(mini_soperator
+add_executable(gpu-control-plane
         src/ClusterSpec.h
         src/main.cpp
         src/Resource.h
@@ -38,7 +38,7 @@ FetchContent_Declare(
 FetchContent_MakeAvailable(httplib)
 
 
-target_link_libraries(mini_soperator
+target_link_libraries(gpu-control-plane
         PRIVATE
         nlohmann_json::nlohmann_json
         httplib::httplib

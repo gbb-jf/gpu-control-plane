@@ -227,10 +227,17 @@ void HttpServer::register_routes() {
                         200,
                         {
                             {"name", status.name},
+                            {"desired_controllers", status.desired_controllers},
+                            {"running_controllers", status.running_controllers},
+                            {"desired_login_nodes", status.desired_login_nodes},
+                            {"running_login_nodes", status.running_login_nodes},
                             {"desired_workers", status.desired_workers},
                             {"running_workers", status.running_workers},
                             {"unhealthy_resources", status.unhealthy_resources},
+                            {"total_resources", status.total_resources},
                             {"total_gpus", status.total_gpus},
+                            {"shared_storage_ready", status.shared_storage_ready},
+                            {"accounting_ready", status.accounting_ready},
                             {"ready", status.ready},
                         }
                     );

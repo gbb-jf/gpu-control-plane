@@ -9,7 +9,7 @@ void ClusterStore::upsertCluster(const ClusterSpec &spec) {
     specs_[spec.name] = spec;
 }
 
-std::optional<ClusterSpec> ClusterStore::getCluster(const std::string &cluster_name) {
+std::optional<ClusterSpec> ClusterStore::getCluster(const std::string &cluster_name) const {
     std::lock_guard lock(mutex_);
 
     const auto it = specs_.find(cluster_name);
@@ -20,7 +20,7 @@ std::optional<ClusterSpec> ClusterStore::getCluster(const std::string &cluster_n
     return it->second;
 }
 
-std::vector<ClusterSpec> ClusterStore::listClusterSpecs() {
+std::vector<ClusterSpec> ClusterStore::listClusterSpecs() const {
     std::lock_guard lock(mutex_);
 
     std::vector<ClusterSpec> clusters;
@@ -41,7 +41,7 @@ void ClusterStore::replaceResources(
     resources_.insert_or_assign(cluster_name, resources);
 }
 
-std::vector<Resource> ClusterStore::getResources(const std::string &cluster_name) {
+std::vector<Resource> ClusterStore::getResources(const std::string &cluster_name) const {
     std::lock_guard lock(mutex_);
 
     const auto it = resources_.find(cluster_name);
@@ -52,7 +52,7 @@ std::vector<Resource> ClusterStore::getResources(const std::string &cluster_name
     return it->second;
 }
 
-ClusterStatus ClusterStore::getStatus(const std::string &cluster_name) {
+ClusterStatus ClusterStore::getStatus(const std::string &cluster_name) const {
     std::lock_guard lock(mutex_);
 
     ClusterStatus status;
