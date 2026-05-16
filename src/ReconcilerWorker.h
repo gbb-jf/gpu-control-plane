@@ -1,0 +1,25 @@
+#pragma once
+#include "ClusterStore.h"
+#include "ReconcileQueue.h"
+#include <atomic>
+#include <thread>
+
+
+class ReconcilerWorker {
+
+    public:
+        ReconcilerWorker(ReconcileQueue& queue, ClusterStore& cluster_store);
+        void start();
+        void stop();
+
+    private:
+        void run();
+        ReconcileQueue& queue_;
+        ClusterStore& cluster_store_;
+        std::atomic<bool> running_{false};
+        std::thread worker_thread_;
+        void reconcile(const std::string& cluster_name);
+        static std::vector<Resource> buildDesiredResources(
+            const ClusterSpec& spec
+        ) ;
+};

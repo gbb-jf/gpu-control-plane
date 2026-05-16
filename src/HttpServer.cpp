@@ -1,0 +1,211 @@
+#include "HttpServer.h"
+
+#include <iostream>
+#include <nlohmann/json.hpp>
+
+#include "ClusterStatus.h"
+
+using json = nlohmann::json;
+
+namespace {
+    void set_json_response(httplib::Response& res, int status, const json& body) {
+        res.status = status;
+        res.set_content(body.dump(2), "application/json");
+    }
+
+    WorkerGroupSpec parse_worker_group(const json& item) {
+        WorkerGroupSpec group;
+        group.name = item.at("name").get<std::string>();
+        group.replicas = item.at("replicas").get<int>();
+        group.gpus_per_worker = item.at("gpus_per_worker").get<int>();
+
+        return group;
+    }
+
+    ClusterSpec parse_cluster_spec(
+        const std::string& cluster_name,
+        const json& body
+    ) {
+        ClusterSpec spec;
+        spec.name = cluster_name;
+        spec.num_controller_replicas = body.at("num_controller_replicas").get<int>();
+        spec.num_login_replicas = body.at("num_login_replicas").get<int>();
+        spec.has_shared_storage = body.at("has_shared_storage").get<bool>();
+        spec.accounting_enabled = body.at("accounting_enabled").get<bool>();
+
+        for (const auto& item : body.at("worker_groups")) {
+            spec.worker_groups.push_back(parse_worker_group(item));
+        }
+
+        return spec;
+    }
+
+    bool is_valid_cluster_spec(const ClusterSpec& spec, std::string& error) {
+        if (spec.name.empty()) {
+            error = "cluster spec name is invalid";
+            return false;
+        }
+
+        if (spec.num_controller_replicas < 0) {
+            error = "controller_replicas must be >= 0";
+            return false;
+        }
+
+        if (spec.num_login_replicas < 0) {
+            error = "login_replicas must be >= 0";
+            return false;
+        }
+
+        if (spec.worker_groups.empty()) {
+            error = "worker_groups must not be empty";
+            return false;
+        }
+
+        int total_workers = 0;
+
+        for (const auto& group : spec.worker_groups) {
+            if (group.name.empty()) {
+                error = "worker group name must not be empty";
+                return false;
+            }
+
+            if (group.replicas < 0) {
+                error = "worker group replicas must be >= 0";
+                return false;
+            }
+
+            if (group.gpus_per_worker <= 0) {
+                error = "gpus_per_worker must be > 0";
+                return false;
+            }
+
+            total_workers += group.replicas;
+        }
+
+        if (total_workers > 256) {
+            error = "worker replica limit exceeded";
+            return false;
+        }
+
+        return true;
+    }
+}
+
+HttpServer::HttpServer(ClusterStore &store, ReconcileQueue &queue) : store_(store), queue_(queue) {
+    register_routes();
+}
+
+void HttpServer::listen(const std::string &address, int port) {
+    server_.Get("/healthz", [](const httplib::Request& req, httplib::Response& res) {
+        res.set_content("ok\n", "text/plain");
+    });
+
+    std::cout << "Listening on " << address << ":" << port << "\n";
+
+    server_.listen(address, port);
+}
+
+void HttpServer::register_routes() {
+    server_.Put(R"(/clusters/([A-Za-z0-9_-]+))",
+        [this](const httplib::Request& req, httplib::Response& res) {
+            const std::string cluster_name = req.matches[1];
+
+            try {
+                const auto body = json::parse(req.body);
+                ClusterSpec spec = parse_cluster_spec(cluster_name, body);
+
+                if (std::string validation_error; !is_valid_cluster_spec(spec, validation_error)) {
+                    set_json_response(
+                        res,
+                        400,
+                        {
+                            {"error", validation_error},
+                        }
+                    );
+                    return;
+                }
+
+                store_.upsertCluster(spec);
+                if (const bool queued = queue_.push(cluster_name); !queued) {
+                    set_json_response(
+                        res,
+                        429,
+                        {
+                            {"error", "reconcile queue full"}
+                        }
+                    );
+                    return;
+                }
+
+                set_json_response(
+                    res,
+                    202,
+                    {
+                        {"message", "cluster spec accepted"},
+                        {"cluster", cluster_name}
+                    }
+                );
+            } catch (const json::parse_error& e) {
+                set_json_response(
+                    res,
+                    400,
+                    {
+                        {"error", e.what()},
+                        {"details", e.what()}
+                    }
+                );
+            } catch (const json::type_error& ex) {
+                set_json_response(
+                    res,
+                    400,
+                    {
+                        {"error", "invalid field type"},
+                        {"details", ex.what()}
+                    }
+                );
+            } catch (const std::exception& ex) {
+                set_json_response(
+                    res,
+                    500,
+                    {
+                        {"error", "internal server error"},
+                        {"details", ex.what()}
+                    }
+                );
+            }
+        }
+    );
+
+    server_.Get(R"(/clusters/([A-Za-z0-9_-]+))",
+        [this](const httplib::Request& req, httplib::Response& res) {
+            const std::string cluster_name = req.matches[1];
+
+            auto spec = store_.getCluster(cluster_name);
+            if (!spec.has_value()) {
+                set_json_response(
+                    res,
+                    404,
+                    {
+                        {"error", "cluster not found"},
+                        {"cluster", cluster_name}
+                    }
+                );
+                return;
+            }
+
+            const ClusterStatus status = store_.getStatus(cluster_name);
+            set_json_response(
+                res,
+                200,
+                {
+                    {"name", status.name},
+                    {"desired_workers", status.desired_workers},
+                    {"running_workers", status.running_workers},
+                    {"unhealthy_resources", status.unhealthy_resources},
+                    {"total_gpus", status.total_gpus},
+                    {"ready", status.ready},
+                }
+            );
+        }
+    );
+}
