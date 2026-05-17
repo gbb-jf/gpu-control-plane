@@ -12,6 +12,10 @@
 
 #include "ClusterStatus.h"
 
+struct ClusterMetricsTotals {
+    std::size_t workers_running = 0;
+    std::size_t gpus_total = 0;
+};
 
 class ClusterStore {
 public:
@@ -35,6 +39,8 @@ public:
     std::size_t clusterCount() const;
 
     std::size_t resourceCount() const;
+
+    ClusterMetricsTotals metricsTotals() const;
 
     bool markResourceUnhealthy(const std::string &cluster_name, const std::string &resource_id);
 

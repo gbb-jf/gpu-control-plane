@@ -21,10 +21,10 @@ private:
 
     void reconcile(const std::string &cluster_name) const;
 
-    static std::vector<Resource> reconcileResources(
+    std::vector<Resource> reconcileResources(
         std::vector<Resource>& desired,
         std::vector<Resource>& current
-    );
+    ) const;
 
     static std::vector<Resource> buildDesiredResources(
         const ClusterSpec &spec

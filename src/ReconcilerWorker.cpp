@@ -1,5 +1,7 @@
 #include "ReconcilerWorker.h"
 
+#include <chrono>
+
 
 ReconcilerWorker::ReconcilerWorker(ClusterStore &cluster_store, Metrics &metrics)
     : cluster_store_(cluster_store), metrics_(metrics){
@@ -9,6 +11,7 @@ void ReconcilerWorker::run(const std::string& cluster_name) {
     running = true;
     metrics_.recordReconcileJob();
     cluster_name_ = cluster_name;
+    const auto started_at = std::chrono::steady_clock::now();
 
     try {
         reconcile(cluster_name_);
@@ -16,6 +19,10 @@ void ReconcilerWorker::run(const std::string& cluster_name) {
         metrics_.recordReconcileError();
     }
 
+    const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - started_at
+    );
+    metrics_.recordReconcileDuration(elapsed);
     running = false;
 }
 
@@ -30,11 +37,11 @@ void ReconcilerWorker::reconcile(const std::string &cluster_name) const {
 
     std::vector<Resource> desired = buildDesiredResources(spec.value());
     const std::vector<Resource> reconciled = reconcileResources(desired, current);
-    cluster_store_.replaceResources(cluster_name, desired);
+    cluster_store_.replaceResources(cluster_name, reconciled);
 }
 
 std::vector<Resource> ReconcilerWorker::reconcileResources(std::vector<Resource> &desired,
-    std::vector<Resource> &current) {
+    std::vector<Resource> &current) const {
 
     std::unordered_map<std::string, Resource> current_by_id;
     for (const auto &resource : current) {
@@ -59,6 +66,7 @@ std::vector<Resource> ReconcilerWorker::reconcileResources(std::vector<Resource>
             // Simulate replacing the unhealthy resource to converge on the desired state
             existing.state = ResourceState::Running;
             reconciled_resources.push_back(existing);
+            metrics_.recordRepair();
             continue;
         }
 

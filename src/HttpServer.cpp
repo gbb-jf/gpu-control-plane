@@ -22,9 +22,14 @@ namespace {
             {"queue_rejected_total", snapshot.queue_rejected_total},
             {"reconcile_jobs_total", snapshot.reconcile_jobs_total},
             {"reconcile_errors_total", snapshot.reconcile_errors_total},
+            {"repairs_total", snapshot.repairs_total},
             {"clusters_total", snapshot.clusters_total},
             {"resources_total", snapshot.resources_total},
             {"queue_depth", snapshot.queue_depth},
+            {"workers_running", snapshot.workers_running},
+            {"gpus_total", snapshot.gpus_total},
+            {"reconcile_duration_avg_ms", snapshot.reconcile_duration_avg_ms},
+            {"reconcile_duration_max_ms", snapshot.reconcile_duration_max_ms},
         };
     }
 
@@ -365,11 +370,14 @@ void HttpServer::register_routes() {
     server_.Get("/metrics",
                 [this](const httplib::Request &req, httplib::Response &res) {
                     metrics_.recordRequest();
+                    const ClusterMetricsTotals totals = store_.metricsTotals();
 
                     const MetricsSnapshot snapshot = metrics_.snapshot(
                         store_.clusterCount(),
                         store_.resourceCount(),
-                        queue_.depth()
+                        queue_.depth(),
+                        totals.workers_running,
+                        totals.gpus_total
                     );
 
                     set_json_response(res, 200, metrics_snapshot_to_json(snapshot));

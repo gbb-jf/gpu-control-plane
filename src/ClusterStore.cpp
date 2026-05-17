@@ -138,6 +138,22 @@ std::size_t ClusterStore::resourceCount() const {
     return count;
 }
 
+ClusterMetricsTotals ClusterStore::metricsTotals() const {
+    std::lock_guard lock(mutex_);
+
+    ClusterMetricsTotals totals;
+    for (const auto &resources: resources_ | std::views::values) {
+        for (const auto &resource: resources) {
+            if (resource.type == ResourceType::Worker && resource.state == ResourceState::Running) {
+                totals.workers_running++;
+                totals.gpus_total += resource.gpus;
+            }
+        }
+    }
+
+    return totals;
+}
+
 bool ClusterStore::markResourceUnhealthy(const std::string &cluster_name, const std::string &resource_id) {
     std::lock_guard lock(mutex_);
 

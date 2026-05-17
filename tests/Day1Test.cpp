@@ -113,53 +113,96 @@ TEST(MetricsTest, RecordsCountersAndSnapshotsDynamicValues) {
     metrics.recordQueueRejected();
     metrics.recordReconcileJob();
     metrics.recordReconcileError();
+    metrics.recordRepair();
+    metrics.recordReconcileDuration(std::chrono::milliseconds(10));
+    metrics.recordReconcileDuration(std::chrono::milliseconds(30));
 
-    const MetricsSnapshot snapshot = metrics.snapshot(3, 9, 1);
+    const MetricsSnapshot snapshot = metrics.snapshot(3, 9, 1, 4, 32);
     EXPECT_EQ(snapshot.requests_total, 2);
     EXPECT_EQ(snapshot.requests_failed, 1);
     EXPECT_EQ(snapshot.queue_deduplicated_total, 1);
     EXPECT_EQ(snapshot.queue_rejected_total, 1);
     EXPECT_EQ(snapshot.reconcile_jobs_total, 1);
     EXPECT_EQ(snapshot.reconcile_errors_total, 1);
+    EXPECT_EQ(snapshot.repairs_total, 1);
     EXPECT_EQ(snapshot.clusters_total, 3);
     EXPECT_EQ(snapshot.resources_total, 9);
     EXPECT_EQ(snapshot.queue_depth, 1);
+    EXPECT_EQ(snapshot.workers_running, 4);
+    EXPECT_EQ(snapshot.gpus_total, 32);
+    EXPECT_EQ(snapshot.reconcile_duration_avg_ms, 20);
+    EXPECT_EQ(snapshot.reconcile_duration_max_ms, 30);
 }
 
 TEST(ReconcilerWorkerTest, CreatesSimulatedResourcesAndMetrics) {
     ClusterStore store;
     Metrics metrics;
-    ReconcileQueue queue(10);
 
     store.upsertCluster(make_training_spec());
-    ASSERT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Queued);
-
-    ReconcilerWorker worker(queue, store, metrics);
-    worker.start();
-
-    ASSERT_TRUE(wait_until([&] {
-        return store.resourceCount() == 9;
-    }));
-    worker.stop();
+    ReconcilerWorker worker(store, metrics);
+    worker.run("training-a");
 
     const ClusterStatus status = store.getStatus("training-a");
     EXPECT_TRUE(status.ready);
     EXPECT_EQ(status.total_resources, 9);
     EXPECT_EQ(status.total_gpus, 32);
 
-    const MetricsSnapshot snapshot = metrics.snapshot(store.clusterCount(), store.resourceCount(), queue.depth());
+    const ClusterMetricsTotals totals = store.metricsTotals();
+    const MetricsSnapshot snapshot = metrics.snapshot(
+        store.clusterCount(),
+        store.resourceCount(),
+        0,
+        totals.workers_running,
+        totals.gpus_total
+    );
     EXPECT_EQ(snapshot.reconcile_jobs_total, 1);
     EXPECT_EQ(snapshot.reconcile_errors_total, 0);
+    EXPECT_EQ(snapshot.repairs_total, 0);
+    EXPECT_EQ(snapshot.workers_running, 4);
+    EXPECT_EQ(snapshot.gpus_total, 32);
+    EXPECT_GE(snapshot.reconcile_duration_avg_ms, 0);
+    EXPECT_GE(snapshot.reconcile_duration_max_ms, 0);
+}
+
+TEST(ReconcilerWorkerTest, RecordsRepairWhenReplacingUnhealthyResource) {
+    ClusterStore store;
+    Metrics metrics;
+
+    store.upsertCluster(make_training_spec());
+    ReconcilerWorker worker(store, metrics);
+    worker.run("training-a");
+    ASSERT_TRUE(store.markResourceUnhealthy("training-a", "training-a-gpu-h100-0"));
+
+    worker.run("training-a");
+
+    const ClusterStatus status = store.getStatus("training-a");
+    EXPECT_TRUE(status.ready);
+    EXPECT_EQ(status.unhealthy_resources, 0);
+
+    const ClusterMetricsTotals totals = store.metricsTotals();
+    const MetricsSnapshot snapshot = metrics.snapshot(
+        store.clusterCount(),
+        store.resourceCount(),
+        0,
+        totals.workers_running,
+        totals.gpus_total
+    );
+    EXPECT_EQ(snapshot.reconcile_jobs_total, 2);
+    EXPECT_EQ(snapshot.reconcile_errors_total, 0);
+    EXPECT_EQ(snapshot.repairs_total, 1);
+    EXPECT_EQ(snapshot.workers_running, 4);
+    EXPECT_EQ(snapshot.gpus_total, 32);
+    EXPECT_GE(snapshot.reconcile_duration_avg_ms, 0);
+    EXPECT_GE(snapshot.reconcile_duration_max_ms, 0);
 }
 
 TEST(HttpServerTest, ServesDay1PutStatusAndMetrics) {
     ClusterStore store;
     Metrics metrics;
     ReconcileQueue queue(10);
-    ReconcilerWorker worker(queue, store, metrics);
+    ReconcilerWorker worker(store, metrics);
     HttpServer server(store, queue, metrics);
 
-    worker.start();
     std::thread server_thread([&] {
         server.listen("127.0.0.1", 18080);
     });
@@ -188,9 +231,9 @@ TEST(HttpServerTest, ServesDay1PutStatusAndMetrics) {
     ASSERT_TRUE(put_res);
     EXPECT_EQ(put_res->status, 202);
 
-    ASSERT_TRUE(wait_until([&] {
-        return store.resourceCount() == 9;
-    }));
+    const auto queued_cluster = queue.pop();
+    ASSERT_TRUE(queued_cluster.has_value());
+    worker.run(queued_cluster.value());
 
     const auto status_res = client.Get("/clusters/training-a");
     ASSERT_TRUE(status_res);
@@ -221,9 +264,13 @@ TEST(HttpServerTest, ServesDay1PutStatusAndMetrics) {
     EXPECT_EQ(metrics_body.at("queue_depth"), 0);
     EXPECT_EQ(metrics_body.at("reconcile_jobs_total"), 1);
     EXPECT_EQ(metrics_body.at("reconcile_errors_total"), 0);
+    EXPECT_EQ(metrics_body.at("repairs_total"), 0);
+    EXPECT_EQ(metrics_body.at("workers_running"), 4);
+    EXPECT_EQ(metrics_body.at("gpus_total"), 32);
+    EXPECT_GE(metrics_body.at("reconcile_duration_avg_ms").get<std::uint64_t>(), 0);
+    EXPECT_GE(metrics_body.at("reconcile_duration_max_ms").get<std::uint64_t>(), 0);
 
     server.stop();
-    worker.stop();
     if (server_thread.joinable()) {
         server_thread.join();
     }
