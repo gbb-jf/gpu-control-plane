@@ -7,15 +7,16 @@
 #include "Metrics.h"
 #include "ReconcilerWorker.h"
 #include "ReconcileQueue.h"
+#include "ReconcilerPool.h"
 
 int main() {
     ClusterStore store;
     Metrics metrics;
     ReconcileQueue queue(1000);
 
-    ReconcilerWorker reconciler(queue, store, metrics);
+    ReconcilerPool reconciler(queue, store, metrics, 4);
 
-    std::cout << "Starting reconciler worker..." << std::endl;
+    std::cout << "Starting reconciler pool..." << std::endl;
     reconciler.start();
 
     HttpServer server(store, queue, metrics);

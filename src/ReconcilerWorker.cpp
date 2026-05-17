@@ -1,36 +1,22 @@
 #include "ReconcilerWorker.h"
 
 
-ReconcilerWorker::ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics &metrics)
-    : queue_(queue), cluster_store_(cluster_store), metrics_(metrics) {
+ReconcilerWorker::ReconcilerWorker(ClusterStore &cluster_store, Metrics &metrics)
+    : cluster_store_(cluster_store), metrics_(metrics){
 }
 
-void ReconcilerWorker::run() {
-    while (running_) {
-        auto cluster_name = queue_.pop();
-        if (!cluster_name.has_value()) { break; }
+void ReconcilerWorker::run(const std::string& cluster_name) {
+    running = true;
+    metrics_.recordReconcileJob();
+    cluster_name_ = cluster_name;
 
-        metrics_.recordReconcileJob();
-        try {
-            reconcile(cluster_name.value());
-        } catch (...) {
-            metrics_.recordReconcileError();
-        }
+    try {
+        reconcile(cluster_name_);
+    } catch (...) {
+        metrics_.recordReconcileError();
     }
-}
 
-void ReconcilerWorker::start() {
-    running_ = true;
-    worker_thread_ = std::thread(&ReconcilerWorker::run, this);
-}
-
-void ReconcilerWorker::stop() {
-    running_ = false;
-
-    queue_.shutdown();
-    if (worker_thread_.joinable()) {
-        worker_thread_.join();
-    }
+    running = false;
 }
 
 void ReconcilerWorker::reconcile(const std::string &cluster_name) const {

@@ -8,19 +8,15 @@
 
 class ReconcilerWorker {
 public:
-    ReconcilerWorker(ReconcileQueue &queue, ClusterStore &cluster_store, Metrics &metrics);
+    ReconcilerWorker(ClusterStore &cluster_store, Metrics &metrics);
 
-    void start();
-
-    void stop();
+    void run(const std::string& cluster_name);
+    std::atomic<bool> running{false};
 
 private:
-    void run();
-
-    ReconcileQueue &queue_;
+    std::string cluster_name_;
     ClusterStore &cluster_store_;
     Metrics &metrics_;
-    std::atomic<bool> running_{false};
     std::thread worker_thread_;
 
     void reconcile(const std::string &cluster_name) const;

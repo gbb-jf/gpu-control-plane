@@ -22,7 +22,9 @@ add_library(gpu-control-plane-lib
         src/ClusterStatus.h)
 
 add_executable(gpu-control-plane
-        src/main.cpp)
+        src/main.cpp
+        src/ReconcilerPool.cpp
+        src/ReconcilerPool.h)
 
 include(FetchContent)
 
