@@ -1,6 +1,7 @@
 #include "HttpServer.h"
 
 #include <iostream>
+#include <optional>
 #include <nlohmann/json.hpp>
 
 #include "ClusterStatus.h"
@@ -102,6 +103,24 @@ namespace {
         }
 
         return true;
+    }
+
+    std::optional<std::string> resource_to_fail(
+        const ClusterStore &store,
+        const std::string &cluster_name,
+        const json &body
+    ) {
+        if (body.contains("resource_id")) {
+            return body.at("resource_id").get<std::string>();
+        }
+
+        for (const auto &resource: store.getResources(cluster_name)) {
+            if (resource.state == ResourceState::Running) {
+                return resource.id;
+            }
+        }
+
+        return std::nullopt;
     }
 }
 
@@ -246,6 +265,101 @@ void HttpServer::register_routes() {
                         }
                     );
                 }
+    );
+
+    server_.Post(R"(/clusters/([A-Za-z0-9_-]+)/simulate-failure)",
+                 [this](const httplib::Request &req, httplib::Response &res) {
+                     metrics_.recordRequest();
+                     const std::string cluster_name = req.matches[1];
+
+                     try {
+                         const auto spec = store_.getCluster(cluster_name);
+                         if (!spec.has_value()) {
+                             metrics_.recordRequestFailed();
+                             set_json_response(
+                                 res,
+                                 404,
+                                 {
+                                     {"error", "cluster not found"},
+                                     {"cluster", cluster_name}
+                                 }
+                             );
+                             return;
+                         }
+
+                         const json body = req.body.empty() ? json::object() : json::parse(req.body);
+                         const auto resource_id = resource_to_fail(store_, cluster_name, body);
+                         if (!resource_id.has_value() || !store_.markResourceUnhealthy(cluster_name, resource_id.value())) {
+                             metrics_.recordRequestFailed();
+                             set_json_response(
+                                 res,
+                                 404,
+                                 {
+                                     {"error", "resource not found"},
+                                     {"cluster", cluster_name}
+                                 }
+                             );
+                             return;
+                         }
+
+                         const ReconcileQueuePushResult queue_result = queue_.push(cluster_name);
+                         if (queue_result == ReconcileQueuePushResult::Rejected) {
+                             metrics_.recordQueueRejected();
+                             metrics_.recordRequestFailed();
+                             set_json_response(
+                                 res,
+                                 429,
+                                 {
+                                     {"error", "reconcile queue full"}
+                                 }
+                             );
+                             return;
+                         }
+                         if (queue_result == ReconcileQueuePushResult::Deduplicated) {
+                             metrics_.recordQueueDeduplicated();
+                         }
+
+                         set_json_response(
+                             res,
+                             202,
+                             {
+                                 {"message", "failure simulated"},
+                                 {"cluster", cluster_name},
+                                 {"resource_id", resource_id.value()}
+                             }
+                         );
+                     } catch (const json::parse_error &e) {
+                         metrics_.recordRequestFailed();
+                         set_json_response(
+                             res,
+                             400,
+                             {
+                                 {"error", e.what()},
+                                 {"details", e.what()}
+                             }
+                         );
+                     } catch (const json::type_error &ex) {
+                         metrics_.recordRequestFailed();
+                         set_json_response(
+                             res,
+                             400,
+                             {
+                                 {"error", "invalid field type"},
+                                 {"details", ex.what()}
+                             }
+                         );
+                     } catch (const std::exception &ex) {
+                         metrics_.recordRequestFailed();
+                         set_json_response(
+                             res,
+                             500,
+                             {
+                                 {"error", "internal server error"},
+                                 {"details", ex.what()}
+                             }
+                         );
+                     }
+                 }
     );
 
     server_.Get("/metrics",
