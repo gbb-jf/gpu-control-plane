@@ -36,7 +36,30 @@ void ReconcilerPool::workerLoop() {
             continue;
         }
 
+        if (!startReconciling(cluster_name.value())) {
+            queue_.push(cluster_name.value());
+        }
+
         ReconcilerWorker worker(store_, metrics_);
         worker.run(cluster_name.value());
+
+        stopReconciling(cluster_name.value());
     }
+}
+
+bool ReconcilerPool::startReconciling(const std::string& cluster_name) {
+    std::lock_guard lock(reconciling_mutex_);
+
+    if (reconciling_.contains(cluster_name)) {
+        return false;
+    }
+
+    reconciling_.insert(cluster_name);
+    return true;
+}
+
+void ReconcilerPool::stopReconciling(const std::string& cluster_name) {
+    std::lock_guard<std::mutex> lock(reconciling_mutex_);
+
+    reconciling_.erase(cluster_name);
 }

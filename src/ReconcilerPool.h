@@ -17,6 +17,9 @@ class ReconcilerPool {
 
     private:
         void workerLoop();
+        bool startReconciling(const std::string& cluster_name);
+        void stopReconciling(const std::string& cluster_name);
+
         std::thread worker_thread_;
         ClusterStore& store_;
         ReconcileQueue& queue_;
@@ -25,4 +28,7 @@ class ReconcilerPool {
 
         std::atomic<bool> running_{false};
         std::vector<std::unique_ptr<std::thread>> workers_;
+
+        std::mutex reconciling_mutex_;
+        std::unordered_set<std::string> reconciling_;
 };
