@@ -120,6 +120,10 @@ void HttpServer::listen(const std::string &address, int port) {
     server_.listen(address, port);
 }
 
+void HttpServer::stop() {
+    server_.stop();
+}
+
 void HttpServer::register_routes() {
     server_.Put(R"(/clusters/([A-Za-z0-9_-]+))",
                 [this](const httplib::Request &req, httplib::Response &res) {

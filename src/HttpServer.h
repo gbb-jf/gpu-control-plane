@@ -12,6 +12,7 @@ public:
     HttpServer(ClusterStore &store, ReconcileQueue &queue, Metrics &metrics);
 
     void listen(const std::string &address, int port);
+    void stop();
 
 private:
     ClusterStore &store_;

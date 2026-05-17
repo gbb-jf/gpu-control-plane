@@ -6,9 +6,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 include_directories(src)
 
-add_executable(gpu-control-plane
+add_library(gpu-control-plane-lib
         src/ClusterSpec.h
-        src/main.cpp
         src/Resource.h
         src/ClusterStore.cpp
         src/ClusterStore.h
@@ -21,6 +20,9 @@ add_executable(gpu-control-plane
         src/HttpServer.cpp
         src/HttpServer.h
         src/ClusterStatus.h)
+
+add_executable(gpu-control-plane
+        src/main.cpp)
 
 include(FetchContent)
 
@@ -37,9 +39,33 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(httplib)
 
-
-target_link_libraries(gpu-control-plane
-        PRIVATE
+target_link_libraries(gpu-control-plane-lib
+        PUBLIC
         nlohmann_json::nlohmann_json
         httplib::httplib
 )
+
+target_link_libraries(gpu-control-plane
+        PRIVATE
+        gpu-control-plane-lib
+)
+
+FetchContent_Declare(
+        googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.tar.gz
+)
+FetchContent_MakeAvailable(googletest)
+
+enable_testing()
+
+add_executable(gpu-control-plane-tests
+        tests/Day1Test.cpp)
+
+target_link_libraries(gpu-control-plane-tests
+        PRIVATE
+        gpu-control-plane-lib
+        GTest::gtest_main
+)
+
+include(GoogleTest)
+gtest_discover_tests(gpu-control-plane-tests)
