@@ -23,7 +23,12 @@ private:
     std::atomic<bool> running_{false};
     std::thread worker_thread_;
 
-    void reconcile(const std::string &cluster_name);
+    void reconcile(const std::string &cluster_name) const;
+
+    static std::vector<Resource> reconcileResources(
+        std::vector<Resource>& desired,
+        std::vector<Resource>& current
+    );
 
     static std::vector<Resource> buildDesiredResources(
         const ClusterSpec &spec
