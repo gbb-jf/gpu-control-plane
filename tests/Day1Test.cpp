@@ -3,6 +3,7 @@
 #include <chrono>
 #include <string>
 #include <thread>
+#include <unordered_map>
 
 #include <httplib.h>
 #include <nlohmann/json.hpp>
@@ -43,6 +44,32 @@ bool wait_until(const std::function<bool()>& condition) {
         std::this_thread::sleep_for(20ms);
     }
     return false;
+}
+
+std::unordered_map<std::string, Resource> resources_by_id(const std::vector<Resource>& resources) {
+    std::unordered_map<std::string, Resource> by_id;
+    for (const auto& resource : resources) {
+        by_id.emplace(resource.id, resource);
+    }
+    return by_id;
+}
+
+void expect_same_resources(const std::vector<Resource>& before, const std::vector<Resource>& after) {
+    ASSERT_EQ(after.size(), before.size());
+
+    const auto before_by_id = resources_by_id(before);
+    const auto after_by_id = resources_by_id(after);
+    ASSERT_EQ(after_by_id.size(), before_by_id.size());
+
+    for (const auto& [id, expected] : before_by_id) {
+        const auto actual = after_by_id.find(id);
+        ASSERT_NE(actual, after_by_id.end());
+        EXPECT_EQ(actual->second.cluster_name, expected.cluster_name);
+        EXPECT_EQ(actual->second.type, expected.type);
+        EXPECT_EQ(actual->second.group, expected.group);
+        EXPECT_EQ(actual->second.state, expected.state);
+        EXPECT_EQ(actual->second.gpus, expected.gpus);
+    }
 }
 }
 
@@ -91,6 +118,7 @@ TEST(ReconcileQueueTest, DeduplicatesAndRejectsWhenFullOrStopped) {
 
     EXPECT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Queued);
     EXPECT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Deduplicated);
+    EXPECT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Deduplicated);
     EXPECT_EQ(queue.depth(), 1);
     EXPECT_EQ(queue.push("training-b"), ReconcileQueuePushResult::Rejected);
 
@@ -101,6 +129,19 @@ TEST(ReconcileQueueTest, DeduplicatesAndRejectsWhenFullOrStopped) {
 
     queue.shutdown();
     EXPECT_EQ(queue.push("training-c"), ReconcileQueuePushResult::Rejected);
+}
+
+TEST(ReconcileQueueTest, AllowsClusterNameAfterOriginalWorkIsPopped) {
+    ReconcileQueue queue(2);
+
+    EXPECT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Queued);
+
+    const auto popped = queue.pop();
+    ASSERT_TRUE(popped.has_value());
+    EXPECT_EQ(*popped, "training-a");
+
+    EXPECT_EQ(queue.push("training-a"), ReconcileQueuePushResult::Queued);
+    EXPECT_EQ(queue.depth(), 1);
 }
 
 TEST(MetricsTest, RecordsCountersAndSnapshotsDynamicValues) {
@@ -164,6 +205,37 @@ TEST(ReconcilerWorkerTest, CreatesSimulatedResourcesAndMetrics) {
     EXPECT_GE(snapshot.reconcile_duration_max_ms, 0);
 }
 
+TEST(ReconcilerWorkerTest, ReconcileIsIdempotentForHealthyResources) {
+    ClusterStore store;
+    Metrics metrics;
+
+    store.upsertCluster(make_training_spec());
+    ReconcilerWorker worker(store, metrics);
+    worker.run("training-a");
+    const auto first_resources = store.getResources("training-a");
+
+    worker.run("training-a");
+    const auto second_resources = store.getResources("training-a");
+
+    expect_same_resources(first_resources, second_resources);
+
+    const ClusterStatus status = store.getStatus("training-a");
+    EXPECT_TRUE(status.ready);
+    EXPECT_EQ(status.unhealthy_resources, 0);
+
+    const ClusterMetricsTotals totals = store.metricsTotals();
+    const MetricsSnapshot snapshot = metrics.snapshot(
+        store.clusterCount(),
+        store.resourceCount(),
+        0,
+        totals.workers_running,
+        totals.gpus_total
+    );
+    EXPECT_EQ(snapshot.reconcile_jobs_total, 2);
+    EXPECT_EQ(snapshot.reconcile_errors_total, 0);
+    EXPECT_EQ(snapshot.repairs_total, 0);
+}
+
 TEST(ReconcilerWorkerTest, RecordsRepairWhenReplacingUnhealthyResource) {
     ClusterStore store;
     Metrics metrics;
@@ -172,6 +244,9 @@ TEST(ReconcilerWorkerTest, RecordsRepairWhenReplacingUnhealthyResource) {
     ReconcilerWorker worker(store, metrics);
     worker.run("training-a");
     ASSERT_TRUE(store.markResourceUnhealthy("training-a", "training-a-gpu-h100-0"));
+    ClusterStatus unhealthy_status = store.getStatus("training-a");
+    EXPECT_FALSE(unhealthy_status.ready);
+    EXPECT_EQ(unhealthy_status.unhealthy_resources, 1);
 
     worker.run("training-a");
 
